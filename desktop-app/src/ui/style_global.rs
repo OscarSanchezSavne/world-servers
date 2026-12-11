@@ -1,4 +1,4 @@
-use eframe::egui::{self, Response, Vec2};
+use bevy_egui::egui::{self, Response, Vec2};
 
 pub const LOGOTIPO_BYTES: &[u8] = include_bytes!("../../AppDir/usr/share/worldservers/assets/images/logotipo.png");
 pub const ISOTIPO_BYTES: &[u8] = include_bytes!("../../AppDir/usr/share/worldservers/assets/images/isotipo.png");
@@ -138,9 +138,13 @@ impl StyleGlobal {
 
 
     pub fn log_panel(&self, ui: &mut egui::Ui, logs: &[String], scroll_to_cursor: bool) {
+        self.log_panel_with_max_height(ui, logs, scroll_to_cursor, ui.available_height());
+    }
+
+    pub fn log_panel_with_max_height(&self, ui: &mut egui::Ui, logs: &[String], scroll_to_cursor: bool, max_height: f32) {
 
         egui::ScrollArea::vertical()
-            .max_height(ui.available_height())
+            .max_height(max_height)
             .auto_shrink([false, false]) // que no se encoja
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible) // siempre visible
             .show(ui, |ui| {

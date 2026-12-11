@@ -1,5 +1,5 @@
 /target
-/.config
+/.config*
 AppDir/*.AppImage
 AppDirWindows
 AppDir/usr/bin/*

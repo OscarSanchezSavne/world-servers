@@ -1,5 +1,5 @@
-use eframe::egui;
-use crate::ui::{utilities::ProcessState, windows::workspace::workspace_window::WorkspaceWindow};
+use bevy_egui::egui;
+use crate::{core::server::manager::CPU_METRIC_COMMAND, ui::{utilities::ProcessState, windows::workspace::workspace_window::WorkspaceWindow}};
 
 pub fn render(
     ui: &mut egui::Ui, window: &mut WorkspaceWindow
@@ -11,7 +11,7 @@ pub fn render(
             let bg = ui.ctx().viewport_rect();
             ui.painter().rect_filled(bg, 0.0, egui::Color32::from_black_alpha(100));
         });
-        if window.server_form.show_tutorial {if window.server_form.show_tutorial {
+        if window.server_form.show_tutorial {
             egui::Window::new("Server requirements")
                 .open(&mut open)
                 .collapsible(false)
@@ -54,7 +54,7 @@ pub fn render(
                                     ui.add(
                                         egui::Label::new(
                                             egui::RichText::new(
-r#"sudo -n tcpdump -i $(ip -o -4 route show to default | awk '{print $5}') -nn -tt -l inbound and not port 22"#
+r#"sudo -n tcpdump -i $(ip -o -4 route show to default | awk 'NR == 1 {print $5}') -nn -tt -l inbound and not port 22"#
                                             )
                                             .monospace()
                                             .size(11.0)
@@ -72,7 +72,7 @@ r#"sudo -n tcpdump -i $(ip -o -4 route show to default | awk '{print $5}') -nn -
                                     .size(14.0)
                             );
 
-                            ui.label("Verify CPU, memory and disk metrics:");
+                            ui.label("Verify CPU, memory and root filesystem usage:");
 
                             ui.add_space(4.0);
 
@@ -83,17 +83,17 @@ r#"sudo -n tcpdump -i $(ip -o -4 route show to default | awk '{print $5}') -nn -
                                 .show(ui, |ui| {
                                     ui.add(
                                         egui::Label::new(
-                                            egui::RichText::new(
-r#"LC_ALL=C top -bn2 -d 1 | awk '/%Cpu/ {cpu=100-$8} END {print cpu}';
-free | awk '/Mem:/ {print $3/$2}';
-df -P -T | awk '
-NR > 1 && $1 ~ "^/dev/" && $2 != "squashfs" {
-    total += $3; used += $4;
+                                            egui::RichText::new(format!("{};\n{}", CPU_METRIC_COMMAND,
+r#"free -b | awk '/Mem:/ {
+    if ($2 > 0) {print "ram=" $3/$2; printf "ram_total=%.0f\n", $2}
+    else {print "ram=unavailable"; print "ram_total=unavailable"}
+}';
+LC_ALL=C df -P -k / | awk '
+NR == 2 && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && $2 > 0 && $3 <= $2 {
+    print "disk=" $3 / $2; found=1;
 }
-END {
-    if (total > 0) print used / total; else print 0;
-}'"#
-                                            )
+END {if (!found) print "disk=unavailable"}'"#
+                                            ))
                                             .monospace()
                                             .size(11.0)
                                         )
@@ -133,7 +133,7 @@ END {
 
                             ui.add_space(6.0);
 
-                            ui.label("Allow that command in sudoers:");
+                            ui.label("Identify the SSH user and interface, then edit a sudoers file with visudo:");
 
                             ui.add_space(4.0);
 
@@ -145,9 +145,13 @@ END {
                                     ui.add(
                                         egui::Label::new(
                                             egui::RichText::new(
-        r#"sudo visudo
+        r#"whoami
+ip -o -4 route show to default | awk 'NR == 1 {print $5}'
+sudo visudo -f /etc/sudoers.d/worldservers
 
-tu_usuario ALL=(ALL) NOPASSWD: /usr/sbin/tcpdump"#
+# Replace USER, PATH, INTERFACE and PORT with the values for this server:
+USER ALL=(root) NOPASSWD: PATH -i INTERFACE -nn -tt -l inbound and not port PORT
+USER ALL=(root) NOPASSWD: PATH -i INTERFACE -nn -tt -l outbound and not port PORT"#
                                             )
                                             .monospace()
                                             .size(11.0)
@@ -159,7 +163,7 @@ tu_usuario ALL=(ALL) NOPASSWD: /usr/sbin/tcpdump"#
                             ui.add_space(4.0);
 
                             ui.label(
-                                egui::RichText::new("Replace /usr/sbin/tcpdump with the path returned above.")
+                                egui::RichText::new("Use the configured SSH port and grant only the two capture commands shown.")
                                 .size(11.0)
                             );
 
@@ -200,29 +204,26 @@ apt-get install -y tcpdump iproute2 sudo"#
                     ui.add_space(6.0);
 
                     ui.horizontal(|ui| {
-                        if window.style.button(ui, "Cancel", 2.0).clicked() {
-                            window.cancel_server_form();
-                        }
-
-                        if window.style.button(ui, "Continue", 1.0).clicked() {
+                        if window.style.button(ui, "Back to connection", 1.0).clicked() {
                             window.server_form.show_tutorial = false;
                         }
                     });
                 });
 
             if !open {
-                window.server_form.show = false;
+                window.server_form.show_tutorial = false;
             }
-        }
-
     } else {
-        let width = 560.0;
-        let mut height= 200.0;
-        if window.server_form.process_state == ProcessState::Idle {
-            height = 500.0;
+        let width = (ui.ctx().content_rect().width() - 32.0).clamp(200.0, 560.0);
+        let mut height: f32 = 200.0;
+        if matches!(window.server_form.process_state, ProcessState::Idle | ProcessState::ValidateError(_)) {
+            height = 600.0;
+        } else if window.server_form.host_key_prompt.is_some() {
+            height = 260.0;
         }
+        height = height.min((ui.ctx().content_rect().height() - 40.0).max(160.0));
         let title= if window.server_form.create {
-            "New Server"
+            "Connect to a server"
         } else{
             "Edit Server"
         };
@@ -236,15 +237,58 @@ apt-get install -y tcpdump iproute2 sudo"#
             .fixed_size(egui::vec2(width, height))
             .max_height(height)
             .show(ui.ctx(), |ui| {
-                ui.set_min_size(egui::vec2(width, height)); 
+                ui.set_min_width(width - 16.0);
+                let has_host_key_prompt = window.server_form.host_key_prompt.is_some();
+                let show_footer = has_host_key_prompt || window.server_form.process_state != ProcessState::Running;
+                if show_footer {
+                    egui::Panel::bottom("server_form_actions")
+                        .frame(egui::Frame::NONE)
+                        .show(ui, |ui| {
+                            ui.separator();
+                            ui.add_space(6.0);
+                            if has_host_key_prompt {
+                                super::modal_test_server_connection::host_key_actions(ui, &mut window.server_form.host_key_prompt);
+                            } else if matches!(window.server_form.process_state, ProcessState::Idle | ProcessState::ValidateError(_)) {
+                                ui.horizontal(|ui| {
+                                    if window.style.button(ui, "Cancel", 2.0).clicked() {
+                                        window.cancel_server_form();
+                                    }
+                                    let action = if window.server_form.create { "Connect and add" } else { "Update" };
+                                    if window.style.button(ui, action, 1.0).clicked() {
+                                        if window.server_form.create { window.save_server_form(); }
+                                        else { window.update_server_form(); }
+                                    }
+                                });
+                            } else if window.server_form.process_state == ProcessState::Done {
+                                if window.style.button(ui, "Accept", 1.0).clicked() {
+                                    window.cancel_server_form();
+                                }
+                            } else if matches!(window.server_form.process_state, ProcessState::ProcessError(_)) {
+                                ui.horizontal(|ui| {
+                                    if window.style.button(ui, "Cancel", 2.0).clicked() {
+                                        window.cancel_server_form();
+                                    }
+                                    if window.style.button(ui, "Back", 1.0).clicked() {
+                                        window.server_form.process_state = ProcessState::Idle;
+                                    }
+                                });
+                            }
+                        });
+                }
+                egui::ScrollArea::vertical().max_height(ui.available_height()).show(ui, |ui| {
+                if has_host_key_prompt {
+                    super::modal_test_server_connection::host_key_details(ui, &window.server_form.host_key_prompt);
+                    return;
+                }
                 if matches!(window.server_form.process_state, ProcessState::Idle | ProcessState::ValidateError(_)) {
                     
                     let mut server_name = window.server_form.server_name.clone();
 
-                    window.style.info_panel(
-                        ui, "Register a new server",
-                        "Fill in the details below to connect to your new server via SSH."
-                    );
+                    window.style.info_panel(ui, "SSH connection",
+                        "Enter your server details. We will test the connection and add the server to this session.");
+                    if ui.link("Server requirements and setup help").clicked() {
+                        window.server_form.show_tutorial = true;
+                    }
                     window.style.line_space(ui);
 
                     if window.style.text_input_with_hint(
@@ -290,21 +334,42 @@ apt-get install -y tcpdump iproute2 sudo"#
                     window.style.line_space(ui);
 
                     if window.server_form.use_password {
-                        let mut password = window.server_form.password.clone();
-                        if window.style.text_input_with_hint(
-                            ui, "Password for connection", &mut password, "Enter your password"
-                        ).changed() {
-                            window.server_form.password = password;
-                        }
+                        ui.label("Password for connection");
+                        ui.add_sized([ui.available_width(), 28.0], egui::TextEdit::singleline(&mut window.server_form.password)
+                            .password(true).hint_text("Enter your password"));
                         window.style.line_space(ui);
 
                     } else {
-                        let mut private_key_path = window.server_form.private_key_path.clone();
-                        if window.style.text_input_with_hint(
-                            ui, "Path to your private SSH key", &mut private_key_path, "e.g., ~/.ssh/id_rsa or C:/Users/User/.ssh/id_rsa"
-                        ).changed() {
-                            window.server_form.private_key_path = private_key_path;
+                        if let Some(receiver) = &window.server_form.key_file_receiver {
+                            match receiver.try_recv() {
+                                Ok(path) => {
+                                    if let Some(path) = path {
+                                        window.server_form.private_key_path = path.to_string_lossy().into_owned();
+                                    }
+                                    window.server_form.key_file_receiver = None;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                    window.server_form.key_file_receiver = None;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                            }
                         }
+                        window.style.label(ui, "Path to your private SSH key");
+                        ui.horizontal(|ui| {
+                            let width = (ui.available_width() - 90.0).max(80.0);
+                            ui.add_sized([width, 28.0], egui::TextEdit::singleline(&mut window.server_form.private_key_path)
+                                .hint_text("e.g., ~/.ssh/id_rsa or C:/Users/User/.ssh/id_rsa"));
+                            if ui.add_enabled(window.server_form.key_file_receiver.is_none(), egui::Button::new("Browse…")).clicked() {
+                                let (sender, receiver) = std::sync::mpsc::channel();
+                                let ctx = ui.ctx().clone();
+                                window.server_form.key_file_receiver = Some(receiver);
+                                std::thread::spawn(move || {
+                                    let path = rfd::FileDialog::new().set_title("Select your private SSH key").pick_file();
+                                    let _ = sender.send(path);
+                                    ctx.request_repaint();
+                                });
+                            }
+                        });
                         window.style.line_space(ui);
 
 
@@ -317,37 +382,17 @@ apt-get install -y tcpdump iproute2 sudo"#
                         window.style.line_space(ui);
 
                         if window.server_form.use_passphrase{
-                            let mut passphrase = window.server_form.passphrase.clone();
-                            if window.style.text_input_with_hint(
-                                ui, "Passphrase for your SSH key", &mut passphrase, "Enter your SSH key passphrase"
-                            ).changed() {
-                                window.server_form.passphrase = passphrase;
-                            }
+                            ui.label("Passphrase for your SSH key");
+                            ui.add_sized([ui.available_width(), 28.0], egui::TextEdit::singleline(&mut window.server_form.passphrase)
+                                .password(true).hint_text("Enter your SSH key passphrase"));
                             window.style.line_space(ui);
                         }
 
-                        if let ProcessState::ValidateError(msg) = &window.server_form.process_state {
-                            window.style.error_panel(ui, msg);
-                        }
                     }
 
-                    ui.separator();
-                    window.style.line_space(ui);
-                    ui.horizontal(|ui: &mut egui::Ui| {
-                        if window.style.button(ui, "Cancel", 2.0).clicked(){
-                            window.cancel_server_form();
-                        }
-
-                        if window.server_form.create{
-                            if window.style.button(ui, "Save", 1.0).clicked(){
-                                window.save_server_form();
-                            }
-                        }else{
-                            if window.style.button(ui, "Update", 1.0).clicked(){
-                                window.update_server_form();
-                            }
-                        }
-                    });
+                    if let ProcessState::ValidateError(msg) = &window.server_form.process_state {
+                        window.style.error_panel(ui, msg);
+                    }
 
                 } 
                 
@@ -389,41 +434,90 @@ apt-get install -y tcpdump iproute2 sudo"#
                                 ui.add_space(10.0);
                             }
 
-                            window.style.log_panel(
+                            window.style.log_panel_with_max_height(
                                 ui, &window.server_form.process_log, 
-                                window.server_form.process_state == ProcessState::Running
+                                window.server_form.process_state == ProcessState::Running,
+                                (ui.available_height() - 45.0).max(20.0),
                             );
 
-                            if ProcessState::Running != window.server_form.process_state {
-                                ui.separator();
-                            }
                             if let ProcessState::ProcessError(error) = &window.server_form.process_state {
                                 window.style.error_panel(ui, error);
                             }
-
-
-                            if window.server_form.process_state == ProcessState::Done {
-                                if window.style.button(ui, "Accept", 1.0).clicked(){
-                                    window.cancel_server_form();
-                                }
-                            }
-
-                            
-                            if let ProcessState::ProcessError(_) = &window.server_form.process_state {
-                                ui.horizontal(|ui: &mut egui::Ui| {
-                                    if window.style.button(ui, "Cancel", 2.0).clicked(){
-                                        window.cancel_server_form();
-                                    }
-                                    if window.style.button(ui, "Back", 1.0).clicked(){
-                                        window.server_form.process_state = ProcessState::Idle;
-                                    }
-                                });
-                            }
                         });
                 }
+                });
             });
             if !open {
                 window.server_form.show = false;
             }
     }
+}
+
+
+/// Builds an example only from safe sudoers tokens, never from untrusted text
+/// containing whitespace or sudoers metacharacters.
+pub(crate) fn sudoers_token<'a>(value: Option<&'a str>, fallback: &'a str, path: bool) -> &'a str {
+    match value.map(str::trim) {
+        Some(value) if !value.is_empty() && value.bytes().all(|b|
+            b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.' || (path && b == b'/')
+        ) && (!path || value.starts_with('/')) => value,
+        _ => fallback,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sudoers_examples_reject_untrusted_metacharacters() {
+        assert_eq!(sudoers_token(Some("forge"), "USER", false), "forge");
+        assert_eq!(sudoers_token(Some("/usr/sbin/tcpdump"), "PATH", true), "/usr/sbin/tcpdump");
+        assert_eq!(sudoers_token(Some("eth0, ALL"), "INTERFACE", false), "INTERFACE");
+        assert_eq!(sudoers_token(Some("../tcpdump"), "PATH", true), "PATH");
+    }
+
+    #[test]
+    fn completed_connection_accept_is_visible_at_different_window_sizes() {
+        for height in [320.0, 600.0, 900.0] {
+            let ctx = egui::Context::default();
+            let mut window = WorkspaceWindow::new();
+            window.server_form.create = true;
+            window.server_form.process_state = ProcessState::Done;
+            window.server_form.process_log = (0..30).map(|n| format!("Log line {n}")).collect();
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, height));
+            let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+            let _ = ctx.run_ui(input, |ui| render(ui, &mut window));
+            let output = ctx.run_ui(egui::RawInput::default(), |ui| render(ui, &mut window));
+            assert!(output.shapes.iter().any(|shape| {
+                if let egui::Shape::Text(text) = &shape.shape {
+                    text.galley.job.text == "Accept" && shape.clip_rect.contains(text.pos) && screen.contains(text.pos)
+                } else { false }
+            }), "Accept should remain visible at height {height}");
+        }
+    }
+    #[test]
+    fn host_key_actions_remain_visible() {
+        for height in [320.0, 600.0] {
+            let ctx = egui::Context::default();
+            let mut window = WorkspaceWindow::new();
+            window.server_form.process_state = ProcessState::Running;
+            let (response, _receiver) = std::sync::mpsc::channel();
+            window.server_form.host_key_prompt = Some(crate::ui::utilities::HostKeyPrompt {
+                host: "example.com".into(), algorithm: "ssh-ed25519".into(),
+                fingerprint: "SHA256:test".into(), response,
+            });
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, height));
+            let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+            let _ = ctx.run_ui(input, |ui| render(ui, &mut window));
+            let output = ctx.run_ui(egui::RawInput::default(), |ui| render(ui, &mut window));
+            assert!(output.shapes.iter().any(|shape| {
+                if let egui::Shape::Text(text) = &shape.shape {
+                    text.galley.job.text == "I verified this fingerprint — trust server"
+                        && shape.clip_rect.contains(text.pos) && screen.contains(text.pos)
+                } else { false }
+            }), "host key approval should remain visible at height {height}");
+        }
+    }
+
 }

@@ -11,12 +11,18 @@ pub fn create(
     // Cámara
     let focus = Vec3::new(47.1, -25.0, 0.0);
     let distance = 65.0;
+    let camera = visualizer::component::world_camera::WorldCamera::new(focus, distance);
+    let offset = Vec3::new(
+        distance * camera.pitch.cos() * camera.yaw.sin(),
+        distance * camera.pitch.sin(),
+        distance * camera.pitch.cos() * camera.yaw.cos(),
+    );
 
     commands.spawn((
         Camera3d::default(),
-        Transform::from_xyz(focus.x, focus.y, focus.z + distance)
+        Transform::from_translation(focus + offset)
         .looking_at(focus, Vec3::Y),
-        visualizer::component::world_camera::WorldCamera::new(focus, distance),
+        camera,
         Tonemapping::KhronosPbrNeutral,
         ColorGrading {
             global: ColorGradingGlobal { post_saturation: 1.05, ..default() },
@@ -26,7 +32,6 @@ pub fn create(
     ));
 
 
-    // Luz ambiental
     commands.insert_resource(
         GlobalAmbientLight {
             color: Color::srgb_u8(0xD0, 0xDC, 0xEE),
@@ -35,7 +40,7 @@ pub fn create(
         }
     );
 
-    // "Sol"
+    // The floor is in XY and Z is up, so the main light points down -Z.
     commands.spawn((
         DirectionalLight {
             illuminance: 4500.0,

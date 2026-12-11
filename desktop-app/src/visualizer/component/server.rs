@@ -43,3 +43,28 @@ pub struct ServerMetrics{
     pub ram: f32,
     pub disk: f32,
 }
+
+/// Physical memory last reported by the server, in bytes.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServerCapacity {
+    pub ram_total_bytes: u64,
+}
+
+#[derive(Component, Default, Debug)]
+pub struct MetricStatus {
+    pub last_success: Option<std::time::SystemTime>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub enum CaptureDirection {
+    Connecting,
+    Active,
+    Error(String),
+}
+
+#[derive(Component, Debug)]
+pub struct CaptureStatus {
+    pub inbound: CaptureDirection,
+    pub outbound: CaptureDirection,
+}

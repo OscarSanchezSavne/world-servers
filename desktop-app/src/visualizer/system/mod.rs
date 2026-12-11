@@ -5,3 +5,5 @@ pub mod package_data_system;
 pub mod panel_server_filters;
 pub mod server_system;
 pub mod toaster_system;
+pub mod workspace_panel;
+pub mod welcome_demo;

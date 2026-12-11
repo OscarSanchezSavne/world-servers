@@ -1,4 +1,4 @@
-use eframe::egui;
+use bevy_egui::egui;
 use crate::ui::{utilities::ProcessState, windows::workspace::workspace_window::WorkspaceWindow};
 
 pub fn render(

@@ -24,7 +24,8 @@ impl WorldCamera {
         Self {
             focus, distance, 
             yaw: 0.0,
-            pitch: 0.0,
+            // A slight tilt makes the height of the procedural server models visible.
+            pitch: -0.48,
 
             rotate_sensitivity: 0.005,
             pan_sensitivity: 0.0015,

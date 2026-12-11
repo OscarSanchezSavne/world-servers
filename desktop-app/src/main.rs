@@ -2,11 +2,7 @@ mod ui;
 mod visualizer;
 mod core;
 
-use crate::{ui::windows::workspace::workspace_window::{self}};
-
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<String> = std::env::args().collect();
     
     let exe_dir = std::env::current_exe()?
         .parent()
@@ -26,13 +22,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     core::system::setup::init_config(None);
-    if args.len() > 1 && args[1] == "--visualizer" {
-        visualizer::my_world_lifecycle::big_bang();
-        Ok(())
-    } else {
-        workspace_window::run();
-        Ok(())
+    let args: Vec<_> = std::env::args_os().collect();
+    if let Some(index) = args.iter().position(|arg| arg == "--active-profile") {
+        if let Some(path) = args.get(index + 1) {
+            core::system::setup::set_active_profile(Some(path.into()));
+        }
     }
+    visualizer::my_world_lifecycle::big_bang();
+    Ok(())
     
 }
-

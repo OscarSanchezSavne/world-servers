@@ -7,7 +7,9 @@ use crate::visualizer;
 
 pub fn build(
     mut commands: Commands,
-    asset_server: Res<AssetServer>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut visuals: Local<Option<visualizer::entity::cell_entity::CellVisuals>>,
     mut world_state: ResMut<NextState<visualizer::data::world_data::WorldState>>,
     current_world_state: Res<State<visualizer::data::world_data::WorldState>>,
     mut query: Query<
@@ -17,13 +19,16 @@ pub fn build(
 ) 
 {
     if let Ok(mut grid) = query.single_mut() {
+        let visuals = visuals.get_or_insert_with(|| {
+            visualizer::entity::cell_entity::CellVisuals::new(&mut meshes, &mut materials)
+        });
         for row in grid.matrix_cells.iter_mut() {
             for cell in row.iter_mut() {
                 if cell.entity != None {
                     continue;
                 }
                 cell.entity= Some(visualizer::entity::cell_entity::create(
-                    &mut commands, &asset_server,
+                    &mut commands, visuals,
                     cell.clone()
                 ));
             }
@@ -149,5 +154,4 @@ pub fn pulse_cells(
         }
     }
 }
-
 

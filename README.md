@@ -2,7 +2,7 @@
 
 **Real-time monitoring of remote servers in a 3D world.**
 
-WorldServers is a desktop application (Rust + Bevy 3D) that visualizes remote Debian/Ubuntu servers as 3D objects with real-time CPU, RAM, disk and network traffic metrics. Each server runs a lightweight agent that captures metrics and outbound connections, and sends them via UDP to the desktop application.
+WorldServers is a desktop application (Rust + Bevy 3D) that visualizes remote Debian/Ubuntu servers as 3D objects with real-time CPU, RAM, disk and network traffic metrics. The application collects metrics and captures network traffic over SSH.
 
 > Open source · developed by **https://savne.net**
 
@@ -11,8 +11,12 @@ WorldServers is a desktop application (Rust + Bevy 3D) that visualizes remote De
 ## Features
 
 - **Server registration** via SSH with support for private keys (with or without passphrase) or password.
-- **Interactive 3D world**.
+- **Interactive 3D world** with procedural hexagonal platforms and separate CPU, memory and disk models. The number of memory modules reflects the reported total RAM; peers with unknown capacity keep a neutral appearance.
+- **Visual monitoring**: the flower indicates capture startup, active capture or errors, while floating labels show CPU, RAM and root filesystem usage. Grey readings indicate the last metrics could not be refreshed.
 - **Real-time network traffic capture**: inbound and outbound packets between servers, with lines showing each connection.
+- **Profile transfer** from the welcome screen: export a portable `.toml.gz` archive and import it as a new profile.
+- **SSH console**: open a line-based SSH console inside the application from a registered server's details. Full-screen terminal applications are not supported.
+- **External IP lookup**: optionally display public network-registration information from RIPEstat for peers without a manual alias. This sends those public IPs to RIPEstat and requires the `curl` command.
 
 ---
 
@@ -28,7 +32,10 @@ WorldServers is a desktop application (Rust + Bevy 3D) that visualizes remote De
 ## Security
 
 - SSH authentication uses a private key or password.
-- Server configuration is stored encrypted in `servers.toml`.
+- Before authenticating, the application checks the server's host key against the user's SSH `known_hosts` and WorldServers' shared host key store. For a new server, compare its fingerprint with a trusted source and explicitly accept it in the connection dialog. A changed host key blocks the connection until investigated.
+- Profile files are obfuscated using a machine-derived key, **not encrypted**. Passwords and passphrases stored in profiles can be recovered; protect the configuration directory and prefer SSH keys without stored passphrases where appropriate.
+- Exported archives omit passwords and passphrases by default. If you choose to include them, they are readable in the archive. Private key files are never exported; check their paths on the destination machine.
+- The SSH console uses the application's host-key verification. It masks input by default; the remote shell controls whether submitted input is echoed.
 
 ---
 
@@ -59,7 +66,7 @@ docker compose run --rm build bash
 ```bash
 # Build release in Debian 12
 cd desktop-app
-cargo build -p desktop-app --release
+cargo build --release
 cd ..
 
 # Copy the binary to the AppDir
@@ -100,6 +107,7 @@ New-Item -ItemType Directory -Force AppDirWindows
 # Copy the executable and runtime assets
 Copy-Item target\release\desktop-app.exe AppDirWindows\WorldServers.exe
 Copy-Item AppDir\usr\share\worldservers\assets AppDirWindows\assets -Recurse
+```
 
 Run the app from:
 
@@ -111,7 +119,10 @@ AppDirWindows\WorldServers.exe
 
 ## Persistence
 
-- `.config/servers.toml` — registered servers (encrypted).
+- On Linux, configuration is stored in `.config` relative to the working directory. Profiles use legacy obfuscation, not encryption.
+- On Windows, configuration is stored in `%APPDATA%\WorldServers` (or `%USERPROFILE%\AppData\Roaming\WorldServers` if `APPDATA` is unavailable). New and updated profiles use Windows DPAPI, tied to the current user account and computer. A legacy `.config` in the starting working directory is copied without overwriting existing files; the originals are retained. Older profiles in other locations must be moved or exported manually.
+- `servers.toml` is the default profile. `shared/known_hosts` stores SSH host keys explicitly trusted in WorldServers, shared across profiles.
+- To transfer a profile between computers, export and import a compressed profile. Private SSH key files are not included, and their paths may need to be updated. Passwords and passphrases are excluded by default; an export that includes them is not encrypted.
 
 ---
 

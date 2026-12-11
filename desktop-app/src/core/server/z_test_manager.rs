@@ -6,6 +6,60 @@ mod tests {
 use crate::{core::{server::manager::{Server, expand_path}, system::{crypto, setup::{self, config_path, init_config}}}, ui::utilities::{ExecutionState, ServerMetrics, ServerTraffic}};
 
     #[test]
+    fn corrupt_profile_is_not_overwritten_by_delete_or_validation() {
+        init_config(Some(format!("corrupt_{}", Uuid::new_v4())));
+        let path = config_path("servers.toml".into());
+        let original = b"this is not a valid profile";
+        fs::write(&path, original).unwrap();
+        let server = Server {
+            uuid: Some(Uuid::new_v4()), server_name: "Example".into(),
+            server_ip: "192.0.2.1".into(), server_port: 22, ssh_user: "root".into(),
+            use_password: true, password: "secret".into(), ..Default::default()
+        };
+        assert!(server.clone().validate().is_err());
+        assert!(server.delete().is_err());
+        assert_eq!(fs::read(path).unwrap(), original);
+        setup::clean_config();
+    }
+
+    #[test]
+    fn saved_profiles_are_independent_and_do_not_overwrite_existing_files() {
+        init_config(Some(format!("profiles_{}", Uuid::new_v4())));
+        let first = config_path("first.toml".into());
+        let second = config_path("second.toml".into());
+        let server = Server {
+            uuid: Some(Uuid::new_v4()), server_name: "Example".into(),
+            server_ip: "192.0.2.1".into(), server_port: 22, ssh_user: "root".into(),
+            use_password: true, password: "secret".into(), ..Default::default()
+        };
+        Server::save_profile(&first, &[server.clone()]).unwrap();
+        Server::save_profile(&second, &[]).unwrap();
+        assert_eq!(Server::read_profile(&first).unwrap(), vec![server]);
+        assert!(Server::read_profile(&second).unwrap().is_empty());
+        assert!(Server::save_profile(&first, &[]).is_err());
+        assert_eq!(Server::read_profile(&first).unwrap().len(), 1);
+        setup::clean_config();
+    }
+
+    #[test]
+    fn import_profile_merges_and_rejects_conflicts_without_changing_existing_data() {
+        init_config(Some(format!("import_{}", Uuid::new_v4())));
+        let server = Server {
+            uuid: Some(Uuid::new_v4()), server_name: "Example".into(),
+            server_ip: "192.0.2.1".into(), server_port: 22, ssh_user: "root".into(),
+            use_password: true, password: "secret".into(), ..Default::default()
+        };
+        let profile = config_path("import.toml".into());
+        fs::write(&profile, format!("[[servers]]\n{}", toml::to_string(&server).unwrap())).unwrap();
+        assert_eq!(Server::import_profile(&profile).unwrap(), 1);
+        assert_eq!(Server::get_servers(), vec![server.clone()]);
+        let before = fs::read(config_path("servers.toml".into())).unwrap();
+        assert!(Server::import_profile(&profile).is_err());
+        assert_eq!(fs::read(config_path("servers.toml".into())).unwrap(), before);
+        setup::clean_config();
+    }
+
+    #[test]
     fn test_expand_tilde_relative() {
         let original_home = std::env::var_os("HOME");
         unsafe{
@@ -126,6 +180,7 @@ use crate::{core::{server::manager::{Server, expand_path}, system::{crypto, setu
 
         for msg in rx {
             match msg {
+                ExecutionState::HostKeyUnknown(_, prompt) => { let _ = prompt.response.send(false); },
                 ExecutionState::Message(_server_uuid, text) => {
                     println!("{}", text);
                 },
@@ -209,6 +264,7 @@ password = ""
         server.async_test_ssh_connection(sender);
         for msg in receiver {
             match msg {
+                ExecutionState::HostKeyUnknown(_, prompt) => { let _ = prompt.response.send(false); },
                 ExecutionState::Message(server_uuid, text) => {
                     assert_eq!(uuid_new_server, server_uuid);
                     println!("{}", text);
@@ -255,6 +311,7 @@ password = ""
 
         for msg in rx {
             match msg {
+                ExecutionState::HostKeyUnknown(_, prompt) => { let _ = prompt.response.send(false); },
                 ExecutionState::Message(_server_uuid, text) => {
                     println!("{}", text);
                 },
@@ -271,7 +328,7 @@ password = ""
         let servers= Server::get_servers();
         let server= servers.first().unwrap();
 
-        server.delete();
+        server.delete().unwrap();
 
         let servers= Server::get_servers();
         assert!(servers.is_empty());
@@ -308,6 +365,7 @@ password = ""
         let mut uuid_new_server= None;
         for msg in rx {
             match msg {
+                ExecutionState::HostKeyUnknown(_, prompt) => { let _ = prompt.response.send(false); },
                 ExecutionState::Message(_server_uuid, text) => {
                     println!("{}", text);
                 },
@@ -331,6 +389,7 @@ password = ""
         let uuid_new_server= uuid_new_server.unwrap_or(Uuid::new_v4());
         for msg in rx {
             match msg {
+                ExecutionState::HostKeyUnknown(_, prompt) => { let _ = prompt.response.send(false); },
                 ExecutionState::Message(server_uuid, text) => {
                     assert_eq!(uuid_new_server, server_uuid);
                     println!("{}", text);
@@ -369,7 +428,7 @@ password = ""
             use_passphrase: false,
             passphrase: "".into(),
         };
-        let (sender, receiver) = std::sync::mpsc::channel::<ServerTraffic>();
+        let (sender, receiver) = std::sync::mpsc::sync_channel::<ServerTraffic>(4096);
         server.async_run_tcpdump(sender, true);
         let mut i=0;
         for msg in receiver {
@@ -379,7 +438,8 @@ password = ""
                     assert_eq!(uuid_new_server, server_uuid);
                     dbg!("{}", package);
                 },
-                ServerTraffic::Error(server_uuid, e) => {
+                ServerTraffic::Started(_, _) | ServerTraffic::Activity(_, _) => {},
+                ServerTraffic::Error(server_uuid, _, e) => {
                     assert_eq!(uuid_new_server, server_uuid);
                     panic!("❌ Error: {}", e);
                 }
@@ -413,12 +473,12 @@ password = ""
         server.async_get_metrics_avg(sender);
         for msg in receiver {
             match msg {
-                ServerMetrics::Done(server_uuid, _cpu, _ram, _disk) => {
+                ServerMetrics::Done(server_uuid, _cpu, _ram, _disk, _ram_total_bytes) => {
                     assert_eq!(uuid_new_server, server_uuid);
                     println!("✅ Test completed successfully");
                     break;
                 }
-                ServerMetrics::Error(_server_uuid, e) => {
+                ServerMetrics::Error(_server_uuid, e, _) => {
                     panic!("❌ Error: {}", e);
                 }
             }

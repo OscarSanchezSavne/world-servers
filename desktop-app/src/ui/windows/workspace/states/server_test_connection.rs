@@ -7,6 +7,7 @@ pub struct ServerTestConnection{
     pub process_log: Vec<String>,
     pub process_state: ProcessState,
     pub execution_receiver: Option<Receiver<ExecutionState>>,
+    pub host_key_prompt: Option<crate::ui::utilities::HostKeyPrompt>,
 }
 
 
@@ -16,7 +17,8 @@ impl ServerTestConnection {
             show: false,
             process_log: Vec::new(),
             process_state: ProcessState::Idle,
-            execution_receiver: None
+            execution_receiver: None,
+            host_key_prompt: None,
         }
     }
 
@@ -27,6 +29,7 @@ impl ServerTestConnection {
                 while let Ok(msg) = rx.try_recv() {
                     match msg {
                         ExecutionState::Message(_server_uuid, text) => self.process_log.push(text),
+                        ExecutionState::HostKeyUnknown(_, prompt) => self.host_key_prompt = Some(prompt),
                         ExecutionState::Done(_) => {
                             self.process_state= ProcessState::Done;
                             break;
@@ -41,6 +44,7 @@ impl ServerTestConnection {
 
             if self.process_state != ProcessState::Running  {
                 self.execution_receiver= None;
+                self.host_key_prompt= None;
             }
 
         }

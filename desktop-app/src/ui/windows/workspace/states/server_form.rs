@@ -4,6 +4,14 @@ use uuid::Uuid;
 
 use crate::{core::server::manager, ui::utilities::{ExecutionState, ProcessState}};
 
+/// Non-secret connection choices reused when adding another server in this session.
+#[derive(Clone, Default)]
+pub struct SshFormDefaults {
+    use_password: bool,
+    private_key_path: String,
+    use_passphrase: bool,
+}
+
 pub struct ServerForm{
     pub show: bool,
     pub show_tutorial: bool,
@@ -21,6 +29,8 @@ pub struct ServerForm{
     pub process_log: Vec<String>,
     pub process_state: ProcessState,
     pub execution_receiver: Option<Receiver<ExecutionState>>,
+    pub host_key_prompt: Option<crate::ui::utilities::HostKeyPrompt>,
+    pub key_file_receiver: Option<Receiver<Option<std::path::PathBuf>>>,
 }
 
 
@@ -29,7 +39,7 @@ impl ServerForm {
         Self {
             uuid: None,
             show: false,
-            show_tutorial: true,
+            show_tutorial: false,
             create: true,
             server_name: "".to_string(),
             server_ip: "".to_string(),
@@ -43,7 +53,25 @@ impl ServerForm {
             
             process_log: Vec::new(),
             process_state: ProcessState::Idle,
-            execution_receiver: None
+            execution_receiver: None,
+            host_key_prompt: None,
+            key_file_receiver: None,
+        }
+    }
+
+    pub fn with_ssh_defaults(defaults: &SshFormDefaults) -> Self {
+        let mut form = Self::new();
+        form.use_password = defaults.use_password;
+        form.private_key_path = defaults.private_key_path.clone();
+        form.use_passphrase = defaults.use_passphrase;
+        form
+    }
+
+    pub fn ssh_defaults(&self) -> SshFormDefaults {
+        SshFormDefaults {
+            use_password: self.use_password,
+            private_key_path: self.private_key_path.clone(),
+            use_passphrase: self.use_passphrase,
         }
     }
     
@@ -68,7 +96,7 @@ impl ServerForm {
         Self { 
             uuid: server.uuid, 
             show: false, 
-            show_tutorial: true,
+            show_tutorial: false,
             create: false, 
             server_name: server.server_name,
             server_ip: server.server_ip,
@@ -82,6 +110,8 @@ impl ServerForm {
             process_log: Vec::new(),
             process_state: ProcessState::Idle,
             execution_receiver: None,
+            host_key_prompt: None,
+            key_file_receiver: None,
         }
     }
 
@@ -92,6 +122,7 @@ impl ServerForm {
                 while let Ok(msg) = rx.try_recv() {
                     match msg {
                         ExecutionState::Message(_server_uuid, text) => self.process_log.push(text),
+                        ExecutionState::HostKeyUnknown(_, prompt) => self.host_key_prompt = Some(prompt),
                         ExecutionState::Done(_) => {
                             self.process_state= ProcessState::Done;
                             break;
@@ -106,6 +137,7 @@ impl ServerForm {
 
             if self.process_state != ProcessState::Running  {
                 self.execution_receiver= None;
+                self.host_key_prompt= None;
             }
 
         }
@@ -113,4 +145,32 @@ impl ServerForm {
 
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ServerForm;
+
+    #[test]
+    fn new_server_reuses_only_non_secret_ssh_choices() {
+        let mut previous = ServerForm::new();
+        previous.use_password = true;
+        previous.private_key_path = "/home/example/.ssh/id_ed25519".into();
+        previous.use_passphrase = true;
+        previous.password = "password".into();
+        previous.passphrase = "passphrase".into();
+        previous.server_name = "old server".into();
+        previous.server_ip = "192.0.2.1".into();
+        previous.ssh_user = "old user".into();
+
+        let next = ServerForm::with_ssh_defaults(&previous.ssh_defaults());
+        assert!(next.use_password);
+        assert_eq!(next.private_key_path, "/home/example/.ssh/id_ed25519");
+        assert!(next.use_passphrase);
+        assert!(next.password.is_empty());
+        assert!(next.passphrase.is_empty());
+        assert!(next.server_name.is_empty());
+        assert!(next.server_ip.is_empty());
+        assert!(next.ssh_user.is_empty());
+    }
 }

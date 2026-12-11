@@ -1,0 +1,18 @@
+🚀 ¡Ya llegó WorldServers 2.0!
+
+Tu red, bajo control. Conoce una nueva forma de visualizar y explorar la actividad de tus servidores desde un entorno 3D interactivo.
+
+Con WorldServers 2.0 puedes:
+
+🌐 Visualizar tus servidores y las conexiones entre ellos.
+📊 Observar el tráfico y consultar métricas de CPU, memoria y disco.
+💻 Acceder a tus servidores desde la consola SSH integrada.
+🔔 Configurar alertas y consultar su historial durante la sesión.
+📁 Organizar tus servidores en perfiles e importarlos o exportarlos.
+
+Descubre la nueva versión en GitHub:
+https://github.com/OscarSanchezSavne/world-servers/releases
+
+Powered by Savne.
+
+#WorldServers #Servidores #Monitoreo #Infraestructura #DevOps #Tecnología

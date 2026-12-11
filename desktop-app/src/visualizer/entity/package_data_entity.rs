@@ -1,4 +1,5 @@
 use bevy::{light::NotShadowCaster, prelude::*};
+use std::collections::HashMap;
 
 use crate::{ui::utilities::TcpdumpPacket, visualizer};
 
@@ -6,10 +7,18 @@ use crate::{ui::utilities::TcpdumpPacket, visualizer};
 const MIN_SIZE: f32 = 64.0;   // paquete TCP mínimo típico
 const MAX_SIZE: f32 = 1514.0; // MTU Ethernet típico
 
+/// Shared unit sphere and a small material palette for all traffic particles.
+#[derive(Default)]
+pub struct PackageVisuals {
+    mesh: Option<Handle<Mesh>>,
+    materials: HashMap<(bool, bool, u8), Handle<StandardMaterial>>,
+}
+
 pub fn create(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    visuals: &mut PackageVisuals,
     server_source: &visualizer::component::server::Server,
     package: TcpdumpPacket,
     mut package_data: visualizer::component::package_data::PackageData,
@@ -20,9 +29,8 @@ pub fn create(
 
     package_data.target.x += 0.5;
 
-    let alpha= if normalized > 0.4 { 0.4 } 
-    else if normalized > 0.2 { 0.6 } 
-    else { 1.0 };
+    let alpha_level = if normalized > 0.4 { 0 } else if normalized > 0.2 { 1 } else { 2 };
+    let alpha = [0.4, 0.6, 1.0][alpha_level];
 
 
     let (color, emissive) = if package.internal.unwrap_or(false) {
@@ -53,21 +61,21 @@ pub fn create(
         )
     };
 
+    let mesh = visuals.mesh.get_or_insert_with(|| meshes.add(Sphere::new(1.0))).clone();
+    let key = (package.internal.unwrap_or(false), package.inbound, alpha_level as u8);
+    let material = visuals.materials.entry(key).or_insert_with(|| materials.add(StandardMaterial {
+        base_color: color,
+        emissive,
+        alpha_mode: AlphaMode::Blend,
+        metallic: 0.0,
+        reflectance: 0.0,
+        perceptual_roughness: 0.85,
+        ..default()
+    })).clone();
+
     commands.spawn((
-        Mesh3d(meshes.add(Sphere::new(normalized))),
-        MeshMaterial3d(
-            materials.add(
-                StandardMaterial {
-                    base_color: color,
-                    emissive: emissive,
-                    alpha_mode: AlphaMode::Blend,
-                    metallic: 0.0,
-                    reflectance: 0.0,
-                    perceptual_roughness: 0.85,
-                    ..default()
-                }
-            )
-        ),
+        Mesh3d(mesh),
+        MeshMaterial3d(material),
         NotShadowCaster,
         Transform {
             translation: Vec3::new(
@@ -75,6 +83,7 @@ pub fn create(
                 server_source.position.y,
                 2.5,
             ),
+            scale: Vec3::splat(normalized),
             ..default()
         },
 
